@@ -122,6 +122,13 @@ type skillStateOutput struct {
 	}
 }
 
+type updateSkillInput struct {
+	Key  string `path:"key" doc:"Skill key"`
+	Body struct {
+		Content string `json:"content" doc:"Full raw SKILL.md content (front-matter + markdown instructions)"`
+	}
+}
+
 // --- Agent images (vision) ---
 
 type visionOutput struct {

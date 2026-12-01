@@ -394,6 +394,57 @@ func (s *Server) registerSkillRoutes(api huma.API) {
 		return &struct{ Body *skills.Skill }{Body: sk}, nil
 	})
 
+	skillErr := func(err error) error {
+		switch {
+		case errors.Is(err, skills.ErrInvalidKey), errors.Is(err, skills.ErrEmptyContent):
+			return s.logErr(huma.Error400BadRequest(err.Error()))
+		case errors.Is(err, skills.ErrNotFound):
+			return s.logErr(huma.Error404NotFound(err.Error()))
+		default:
+			return s.logErr(huma.Error500InternalServerError(err.Error()))
+		}
+	}
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-skill",
+		Method:      http.MethodGet,
+		Path:        "/api/skills/{key}",
+		Summary:     "Get a skill",
+		Description: "Returns a skill from the global library including its raw SKILL.md content (front-matter and markdown instructions).",
+		Tags:        tag,
+	}, func(ctx context.Context, input *struct {
+		Key string `path:"key" doc:"Skill key"`
+	}) (*struct{ Body *skills.SkillDetail }, error) {
+		lib, err := s.agents.SkillsLibraryDir()
+		if err != nil {
+			return nil, s.logErr(huma.Error500InternalServerError(err.Error()))
+		}
+		det, err := skills.Get(lib, input.Key)
+		if err != nil {
+			return nil, skillErr(err)
+		}
+		return &struct{ Body *skills.SkillDetail }{Body: det}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "update-skill",
+		Method:      http.MethodPut,
+		Path:        "/api/skills/{key}",
+		Summary:     "Update a skill's SKILL.md",
+		Description: "Replaces a skill's SKILL.md content atomically and returns the updated skill. The skill key stays unchanged so per-agent enablements remain valid.",
+		Tags:        tag,
+	}, func(ctx context.Context, input *updateSkillInput) (*struct{ Body *skills.SkillDetail }, error) {
+		lib, err := s.agents.SkillsLibraryDir()
+		if err != nil {
+			return nil, s.logErr(huma.Error500InternalServerError(err.Error()))
+		}
+		det, err := skills.Update(lib, input.Key, input.Body.Content)
+		if err != nil {
+			return nil, skillErr(err)
+		}
+		return &struct{ Body *skills.SkillDetail }{Body: det}, nil
+	})
+
 	huma.Register(api, huma.Operation{
 		OperationID: "delete-skill",
 		Method:      http.MethodDelete,
@@ -413,7 +464,7 @@ func (s *Server) registerSkillRoutes(api huma.API) {
 			return nil, s.logErr(huma.Error500InternalServerError(err.Error()))
 		}
 		if err := skills.Delete(lib, input.Key); err != nil {
-			return nil, s.logErr(huma.Error400BadRequest(err.Error()))
+			return nil, skillErr(err)
 		}
 		out := &struct {
 			Body struct {

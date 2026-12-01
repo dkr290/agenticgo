@@ -131,3 +131,50 @@ test('Reports page lists the selected agent\'s reports with escaped names', asyn
   $('rep-refresh').click(); await flush();
   assert.ok($('rep-list').innerHTML.includes('All reports are kept'));
 });
+
+test('Skills page supports select-all (filtered) bulk delete and viewing/editing SKILL.md', async () => {
+  const {$, context, fixtures, requests} = await app();
+  fixtures.set('/api/skills', [
+    {key:'castai', name:'castai', description:'Cast AI workflow', files:[]},
+    {key:'k8s-a', name:'k8s-a', description:'K8s pods', files:[]},
+    {key:'k8s-b', name:'k8s-b', description:'K8s events', files:['extra.txt']},
+  ]);
+  fixtures.set('/api/skills/castai', {
+    key:'castai', name:'castai', description:'Cast AI workflow', files:[],
+    content:'---\nname: castai\ndescription: Cast AI workflow\n---\n\n# Cast AI </textarea><img src=x>',
+  });
+  context.showPage('skills'); await flush();
+
+  assert.equal($('skills-delete-selected').disabled, true);
+  assert.equal($('skills-select-all').disabled, false);
+
+  // Filter to k8s skills only, then Select All + Delete selected: must NOT delete hidden castai.
+  $('skill-search').value = 'k8s';
+  $('skill-search').events.input();
+  $('skills-select-all').checked = true;
+  $('skills-select-all').events.change({target: $('skills-select-all')});
+  assert.equal($('skills-delete-selected').disabled, false);
+  assert.equal($('skills-delete-selected').textContent, 'Delete selected (2)');
+
+  $('skills-delete-selected').click(); await flush();
+  const deleted = requests.filter(r => r.opts?.method === 'DELETE').map(r => r.url).sort();
+  assert.deepEqual(deleted, ['/api/skills/k8s-a', '/api/skills/k8s-b']);
+
+  // Reset filter and open castai in the wide skill editor via the Edit button.
+  $('skill-search').value = '';
+  $('skill-search').events.input();
+  const castaiRow = $('skills-tbody').children[0];
+  const editBtn = castaiRow.children[4].children[0];
+  editBtn.click(); await flush();
+
+  assert.equal($('modal').classList.contains('wide'), true);
+  assert.equal($('se-content').value, '---\nname: castai\ndescription: Cast AI workflow\n---\n\n# Cast AI </textarea><img src=x>');
+  assert.ok(!$('modal-body').innerHTML.includes('<img src=x>'));
+
+  // Edit content and save via PUT /api/skills/castai.
+  $('se-content').value = '---\nname: castai\ndescription: Updated\n---\n\n# Updated';
+  $('se-save').click(); await flush();
+  const put = requests.find(r => r.opts?.method === 'PUT' && r.url === '/api/skills/castai');
+  assert.ok(put);
+  assert.deepEqual(JSON.parse(put.opts.body), {content: '---\nname: castai\ndescription: Updated\n---\n\n# Updated'});
+});

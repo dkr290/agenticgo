@@ -15,6 +15,7 @@ package skills
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,6 +23,17 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/dkr290/agenticgo/internal/atomicfile"
+)
+
+var (
+	// ErrInvalidKey is returned when a skill key fails slug validation.
+	ErrInvalidKey = errors.New("invalid skill key")
+	// ErrNotFound is returned when a requested skill does not exist in the library.
+	ErrNotFound = errors.New("skill not found")
+	// ErrEmptyContent is returned when updating a skill with blank SKILL.md content.
+	ErrEmptyContent = errors.New("SKILL.md content must not be empty")
 )
 
 // Skill is a single loaded skill.
@@ -31,6 +43,13 @@ type Skill struct {
 	Description string   `json:"description"` // from front-matter
 	Body        string   `json:"body"`        // instructions (markdown after front-matter)
 	Files       []string `json:"files"`       // supporting files in the skill dir
+}
+
+// SkillDetail is a loaded skill together with the raw SKILL.md content
+// (front-matter + markdown instructions), for inspecting and editing.
+type SkillDetail struct {
+	Skill
+	Content string `json:"content"`
 }
 
 // Load reads all skills under a skills directory.
@@ -48,23 +67,59 @@ func Load(skillsDir string) ([]Skill, error) {
 		if !e.IsDir() {
 			continue
 		}
-		sk, err := loadOne(filepath.Join(skillsDir, e.Name()), e.Name())
+		det, err := loadDetail(filepath.Join(skillsDir, e.Name()), e.Name())
 		if err != nil {
 			continue // skip malformed skills
 		}
-		out = append(out, *sk)
+		out = append(out, det.Skill)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, nil
 }
 
-func loadOne(dir, key string) (*Skill, error) {
+// Get reads one skill from skillsDir by key, including its raw SKILL.md content.
+func Get(skillsDir, key string) (*SkillDetail, error) {
+	if !slugRE.MatchString(key) {
+		return nil, fmt.Errorf("%w %q", ErrInvalidKey, key)
+	}
+	dir := filepath.Join(skillsDir, key)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return nil, fmt.Errorf("%w %q", ErrNotFound, key)
+	}
+	return loadDetail(dir, key)
+}
+
+// Update atomically replaces a skill's SKILL.md and returns the re-parsed
+// skill detail. The skill key (directory name) stays unchanged so existing
+// per-agent enabled_skills references continue to resolve.
+func Update(skillsDir, key, content string) (*SkillDetail, error) {
+	if !slugRE.MatchString(key) {
+		return nil, fmt.Errorf("%w %q", ErrInvalidKey, key)
+	}
+	if strings.TrimSpace(content) == "" {
+		return nil, ErrEmptyContent
+	}
+	dir := filepath.Join(skillsDir, key)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return nil, fmt.Errorf("%w %q", ErrNotFound, key)
+	}
+	if err := atomicfile.Write(filepath.Join(dir, "SKILL.md"), []byte(content), 0o644); err != nil {
+		return nil, fmt.Errorf("write SKILL.md for %q: %w", key, err)
+	}
+	return loadDetail(dir, key)
+}
+
+func loadDetail(dir, key string) (*SkillDetail, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
 	if err != nil {
-		return nil, fmt.Errorf("skill %q has no SKILL.md", key)
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("%w %q", ErrNotFound, key)
+		}
+		return nil, fmt.Errorf("read SKILL.md for %q: %w", key, err)
 	}
-	sk := &Skill{Key: key, Name: key}
-	sk.Name, sk.Description, sk.Body = parseSKILL(string(data), key)
+	raw := string(data)
+	sk := Skill{Key: key, Name: key}
+	sk.Name, sk.Description, sk.Body = parseSKILL(raw, key)
 
 	// Record supporting files (informational).
 	if entries, err := os.ReadDir(dir); err == nil {
@@ -73,8 +128,9 @@ func loadOne(dir, key string) (*Skill, error) {
 				sk.Files = append(sk.Files, e.Name())
 			}
 		}
+		sort.Strings(sk.Files)
 	}
-	return sk, nil
+	return &SkillDetail{Skill: sk, Content: raw}, nil
 }
 
 // parseSKILL parses a SKILL.md into name, description, and body.
@@ -281,11 +337,11 @@ func frontMatterValue(content, key string) string {
 // Delete removes a skill directory from the library, validating the key.
 func Delete(skillsDir, key string) error {
 	if !slugRE.MatchString(key) {
-		return fmt.Errorf("invalid skill key %q", key)
+		return fmt.Errorf("%w %q", ErrInvalidKey, key)
 	}
 	dir := filepath.Join(skillsDir, key)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return fmt.Errorf("skill %q not found", key)
+		return fmt.Errorf("%w %q", ErrNotFound, key)
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("delete skill %q: %w", key, err)

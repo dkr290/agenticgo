@@ -579,6 +579,9 @@ saved instructions. Edited context files are loaded on the next run.
 
 ### Skills
 - `GET /api/skills` — list the shared skills library.
+- `GET /api/skills/{key}` — get one skill including its raw `SKILL.md` content.
+- `PUT /api/skills/{key}` — update a skill's `SKILL.md`. Body: `{ "content": "..." }`.
+- `DELETE /api/skills/{key}` — delete a skill from the shared library.
 - `GET /api/agents/{key}/skills` — list library skills with this agent's enabled state.
 - `PUT|DELETE /api/agents/{key}/skills/{skill}` — enable/disable a skill for an agent.
 - `POST /api/skills/upload` — install a skill from a ZIP (multipart

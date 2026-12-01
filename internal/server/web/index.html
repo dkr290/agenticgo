@@ -143,8 +143,11 @@
   #overlay.open { display: flex; }
   #modal { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 22px;
            width: 460px; max-width: 92vw; max-height: 88vh; overflow-y: auto; }
+  #modal.wide { width: 820px; max-width: 94vw; }
   #modal h2 { margin: 0 0 4px; font-size: 17px; }
   #modal .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+  .skill-link { cursor: pointer; color: var(--text); text-decoration: none; }
+  .skill-link:hover { color: var(--accent); text-decoration: underline; }
 
   .toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel2); border: 1px solid var(--border);
            border-radius: 10px; padding: 11px 16px; font-size: 13px; z-index: 100; display: none; }
@@ -337,15 +340,16 @@
 
    <!-- Skills -->
    <div class="page" id="page-skills">
-     <div class="page-head"><h1>Skills</h1><div class="sub">The shared skills library (<code>data/skills/</code>). Upload once here, then enable per agent on Agents → Skills — nothing is inherited automatically.</div></div>
+     <div class="page-head"><h1>Skills</h1><div class="sub">The shared skills library (<code>data/skills/</code>). Upload once here, click a skill to view or edit <code>SKILL.md</code>, then enable per agent on Agents → Skills — nothing is inherited automatically.</div></div>
      <div class="page-body">
        <div class="toolbar">
          <input id="skill-search" placeholder="Search skills…" style="max-width:280px">
          <div class="spacer"></div>
+         <button class="danger" id="skills-delete-selected" disabled>Delete selected</button>
          <button id="skills-upload">⬆ Upload</button>
          <button class="ghost" id="skills-refresh">Refresh</button>
        </div>
-       <table class="list"><thead><tr><th>Name</th><th>Description</th><th>Files</th><th></th></tr></thead>
+       <table class="list"><thead><tr><th style="width:36px"><input type="checkbox" id="skills-select-all" title="Select all visible skills" aria-label="Select all visible skills"></th><th>Name</th><th>Description</th><th>Files</th><th></th></tr></thead>
        <tbody id="skills-tbody"></tbody></table>
        <div class="empty" id="skills-empty" style="display:none">The library is empty. Upload a ZIP or create <code>data/skills/&lt;name&gt;/SKILL.md</code>.</div>
      </div>
@@ -523,8 +527,15 @@
   function estTokens(s){ return Math.max(1, Math.round((s||'').length / 4)); }
 
   // ---------- modal ----------
-  function openModal(html){ $('modal-body').innerHTML = html; $('overlay').classList.add('open'); }
-  function closeModal(){ $('overlay').classList.remove('open'); }
+  function openModal(html, opts){
+    $('modal').classList.toggle('wide', !!(opts && opts.wide));
+    $('modal-body').innerHTML = html;
+    $('overlay').classList.add('open');
+  }
+  function closeModal(){
+    $('overlay').classList.remove('open');
+    $('modal').classList.remove('wide');
+  }
   $('overlay').addEventListener('click', e => { if (e.target === $('overlay')) closeModal(); });
 
   // ---------- navigation ----------
@@ -978,6 +989,7 @@
               '<span class="pill">' + esc(sk.key) + '</span>' +
               (sk.description ? '<div style="color:var(--muted); font-size:12.5px; margin-top:4px">' + esc(sk.description) + '</div>' : '') +
             '</div>' +
+            '<button class="ghost" data-view="' + esc(sk.key) + '" style="padding:3px 10px; font-size:12px; flex:none">View / Edit</button>' +
           '</div>';
         d.querySelector('input').addEventListener('change', ev => {
           const on = ev.target.checked;
@@ -986,6 +998,7 @@
             .then(() => toast((on ? '✓ Enabled ' : '✓ Disabled ') + '"' + (sk.name || sk.key) + '" for ' + detailAgent))
             .catch(e => { ev.target.checked = !on; toast('Failed: ' + e.message); });
         });
+        d.querySelector('[data-view]').addEventListener('click', () => openSkillEditor(sk.key, renderAgentSkills));
         el.appendChild(d);
       });
     }).catch(() => { el.innerHTML = '<div class="empty">Failed to load skills.</div>'; });
@@ -1223,29 +1236,179 @@
   $('sp-refresh').addEventListener('click', renderSystemPrompt);
 
   // ---------- skills page (global library) ----------
+  let skillRows = [];
+  function syncSkillSelection() {
+    const visible = skillRows.filter(r => r.tr.style.display !== 'none');
+    const checked = visible.filter(r => r.cb.checked);
+    const all = $('skills-select-all');
+    all.disabled = visible.length === 0;
+    all.checked = visible.length > 0 && checked.length === visible.length;
+    all.indeterminate = checked.length > 0 && checked.length < visible.length;
+    const delBtn = $('skills-delete-selected');
+    delBtn.disabled = checked.length === 0;
+    delBtn.textContent = checked.length > 0 ? 'Delete selected (' + checked.length + ')' : 'Delete selected';
+  }
+  function filterSkills() {
+    const q = ($('skill-search').value || '').toLowerCase();
+    skillRows.forEach(r => {
+      const show = !q || r.text.includes(q);
+      r.tr.style.display = show ? '' : 'none';
+      if (!show) r.cb.checked = false;
+    });
+    syncSkillSelection();
+  }
+  function openSkillEditor(key, onSaved) {
+    api('/api/skills/' + encodeURIComponent(key)).then(sk => {
+      const files = sk.files || [];
+      const fileNote = files.length ? ' · files: ' + files.join(', ') : '';
+      openModal(
+        '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">' +
+          '<h2 style="margin:0">⚡ ' + esc(sk.key) + '</h2>' +
+          '<span class="pill" id="se-tokens">est ' + estTokens(sk.content) + ' tokens</span>' +
+          '<span class="pill">data/skills/' + esc(sk.key) + '/SKILL.md</span>' +
+        '</div>' +
+        '<div id="se-meta" style="color:var(--muted); font-size:12.5px; margin:6px 0 12px">' +
+          esc((sk.description || sk.name || sk.key) + fileNote) +
+        '</div>' +
+        '<label for="se-content" style="margin-top:0">SKILL.md (front-matter + markdown instructions)</label>' +
+        '<textarea id="se-content" rows="20" spellcheck="false" style="min-height:360px; font-family:ui-monospace,Menlo,monospace; font-size:12.5px; line-height:1.5; resize:vertical"></textarea>' +
+        '<div class="row" style="align-items:center">' +
+          '<span id="se-status" style="color:var(--ok); font-size:12px; margin-right:auto"></span>' +
+          '<button class="ghost" id="se-close">Close</button>' +
+          '<button id="se-save">Save</button>' +
+        '</div>',
+        { wide: true }
+      );
+      const area = $('se-content');
+      area.value = sk.content || '';
+      area.addEventListener('input', () => {
+        $('se-tokens').textContent = 'est ' + estTokens(area.value) + ' tokens';
+        $('se-status').textContent = '';
+      });
+      $('se-close').addEventListener('click', closeModal);
+      $('se-save').addEventListener('click', () => {
+        const content = area.value;
+        if (!content.trim()) { toast('SKILL.md content cannot be empty'); return; }
+        const saveBtn = $('se-save');
+        saveBtn.disabled = true;
+        $('se-status').textContent = 'Saving…';
+        api('/api/skills/' + encodeURIComponent(key), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content })
+        }).then(updated => {
+          saveBtn.disabled = false;
+          area.value = updated.content || content;
+          $('se-tokens').textContent = 'est ' + estTokens(area.value) + ' tokens';
+          const uFiles = updated.files || [];
+          const uNote = uFiles.length ? ' · files: ' + uFiles.join(', ') : '';
+          $('se-meta').textContent = (updated.description || updated.name || updated.key) + uNote;
+          $('se-status').textContent = 'Saved ✓';
+          toast('✓ Saved skill "' + key + '"');
+          if (onSaved) onSaved();
+          else loadSkills();
+        }).catch(e => {
+          saveBtn.disabled = false;
+          $('se-status').textContent = '';
+          toast('Save failed: ' + e.message);
+        });
+      });
+    }).catch(e => toast('Load skill failed: ' + e.message));
+  }
   function loadSkills(){
     api('/api/skills').then(list => {
       const tbody = $('skills-tbody'); tbody.innerHTML = '';
+      skillRows = [];
       $('skills-empty').style.display = (list && list.length) ? 'none' : '';
       (list||[]).forEach(sk => {
         const tr = document.createElement('tr');
-        tr.innerHTML = '<td class="namecell">⚡ ' + esc(sk.key) + '</td><td>' + esc(sk.description || sk.name) + '</td>' +
-          '<td>' + (sk.files||[]).length + '</td>' +
-          '<td style="text-align:right"><button class="danger" data-del="' + esc(sk.key) + '">Delete</button></td>';
-        tr.querySelector('[data-del]').addEventListener('click', () => {
+
+        const tdCb = document.createElement('td');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.dataset.key = sk.key;
+        cb.addEventListener('change', syncSkillSelection);
+        tdCb.appendChild(cb);
+
+        const tdName = document.createElement('td');
+        tdName.className = 'namecell';
+        const link = document.createElement('a');
+        link.href = '#';
+        link.className = 'skill-link';
+        link.title = 'View / edit SKILL.md';
+        link.textContent = '⚡ ' + sk.key;
+        link.addEventListener('click', ev => { ev.preventDefault(); openSkillEditor(sk.key); });
+        tdName.appendChild(link);
+
+        const tdDesc = document.createElement('td');
+        tdDesc.textContent = sk.description || sk.name || '';
+
+        const tdFiles = document.createElement('td');
+        const files = sk.files || [];
+        tdFiles.textContent = String(files.length);
+        if (files.length) tdFiles.title = files.join(', ');
+
+        const tdAct = document.createElement('td');
+        tdAct.style.textAlign = 'right';
+        tdAct.style.whiteSpace = 'nowrap';
+        const editBtn = document.createElement('button');
+        editBtn.className = 'ghost';
+        editBtn.style.marginRight = '6px';
+        editBtn.textContent = 'Edit';
+        editBtn.addEventListener('click', () => openSkillEditor(sk.key));
+        const delBtn = document.createElement('button');
+        delBtn.className = 'danger';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', () => {
           if (!confirm('Delete skill "' + sk.key + '" from the library? It is disabled for all agents.')) return;
           api('/api/skills/' + encodeURIComponent(sk.key), { method:'DELETE' })
             .then(() => { toast('✓ Deleted skill "' + sk.key + '"'); loadSkills(); })
             .catch(e => toast('Delete failed: ' + e.message));
         });
+        tdAct.appendChild(editBtn);
+        tdAct.appendChild(delBtn);
+
+        tr.appendChild(tdCb);
+        tr.appendChild(tdName);
+        tr.appendChild(tdDesc);
+        tr.appendChild(tdFiles);
+        tr.appendChild(tdAct);
         tbody.appendChild(tr);
+
+        skillRows.push({
+          key: sk.key,
+          tr,
+          cb,
+          text: [sk.key, sk.name, sk.description].filter(Boolean).join(' ').toLowerCase()
+        });
       });
-      $('skill-search').oninput = () => {
-        const q = $('skill-search').value.toLowerCase();
-        tbody.querySelectorAll('tr').forEach(tr => tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none');
-      };
+      filterSkills();
     }).catch(e => toast('Load skills failed: ' + e.message));
   }
+  $('skill-search').addEventListener('input', filterSkills);
+  $('skills-select-all').addEventListener('change', ev => {
+    const on = !!ev.target.checked;
+    skillRows.forEach(r => { if (r.tr.style.display !== 'none') r.cb.checked = on; });
+    syncSkillSelection();
+  });
+  $('skills-delete-selected').addEventListener('click', () => {
+    const keys = skillRows.filter(r => r.tr.style.display !== 'none' && r.cb.checked).map(r => r.key);
+    if (!keys.length) return;
+    const label = keys.length === 1 ? 'skill "' + keys[0] + '"' : keys.length + ' selected skills';
+    if (!confirm('Delete ' + label + ' from the library? They will be disabled for all agents.')) return;
+    const btn = $('skills-delete-selected');
+    btn.disabled = true;
+    Promise.allSettled(keys.map(k => api('/api/skills/' + encodeURIComponent(k), { method: 'DELETE' }))).then(results => {
+      const failed = results.filter(r => r.status === 'rejected');
+      const ok = results.length - failed.length;
+      if (failed.length === 0) {
+        toast('✓ Deleted ' + ok + ' skill' + (ok === 1 ? '' : 's'));
+      } else {
+        toast('Deleted ' + ok + ' of ' + results.length + ' skills (' + failed.length + ' failed: ' + failed[0].reason.message + ')');
+      }
+      loadSkills();
+    });
+  });
   $('skills-refresh').addEventListener('click', loadSkills);
 
   // ---------- skill upload (ZIP) ----------
