@@ -217,7 +217,8 @@ GoClaw (nextlevelbuilder/goclaw) / OpenClaw but intentionally minimal. It is a
     (default 1 = only the latest; 0 = none; N>1 renders a `## Recent Observations`
     block, newest first) — a monitor that diffs run-over-run uses the last few.
   These **core agent tools** (`memory_search`, `memory_save`, `record_observation`,
-  `search_docs`, `read_doc`) are built per-run in `Engine.runTools` (scoped to the
+  `search_docs`, `read_doc`, `list_agent_images`, `fetch_agent_image`,
+  `current_time`) are built per-run in `Engine.runTools` (scoped to the
   agent) and registered unconditionally — they are not gated by
   `AGENTICGO_TOOL_ALLOWLIST` and cannot be disabled per agent. They are listed
   read-only on the Built-in Tools page via `GET /api/tools/core` (single source of
@@ -448,11 +449,11 @@ curl -X POST localhost:18099/api/chat \
 - `internal/mcp/mcp.go` — MCP client manager (server registry, discovery, `CallTool`)
 - `internal/llm/{llm,openai}.go` — provider interface + endpoint config
   carrier (`OpenAIProvider.RequestOptions`, `ListModels` for the Providers UI)
-- `internal/tools/{fs,exec,memory,catalog}.go` — functool built-ins
-  (filesystem jail, allow-listed exec), core memory/knowledge tools
+- `internal/tools/{fs,exec,memory,time,catalog}.go` — functool built-ins
+  (filesystem jail, allow-listed exec), core memory/knowledge/utility tools
   (`memory_search`, `memory_save`, `record_observation`, `search_docs`,
-  `read_doc`, `list_agent_images`, `fetch_agent_image`), `CoreTools()` +
-  `BuiltinTools()` metadata for the UI
+  `read_doc`, `list_agent_images`, `fetch_agent_image`, `current_time`),
+  `CoreTools()` + `BuiltinTools()` metadata for the UI
 - `internal/store/store.go` — SQLite schema + queries (per-agent; FTS5 knowledge +
   observations)
 - `internal/server/server.go` — wiring (humago adapter on stdlib mux), `/ws`

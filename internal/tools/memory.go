@@ -285,6 +285,7 @@ func CoreTools() []CoreTool {
 		NewReadDoc(nil),
 		NewListAgentImages(nil),
 		NewFetchAgentImage(nil, nil),
+		NewCurrentTime(),
 	}
 	out := make([]CoreTool, 0, len(probes))
 	for _, t := range probes {

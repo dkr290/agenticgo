@@ -296,12 +296,27 @@ func TestResolveProviderRoutesEmptyNameToStoreDefault(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPromptIncludesCurrentTime(t *testing.T) {
+	e, ar := newTestEngine(t)
+	ag, err := ar.Get("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := e.BuildSystemPrompt(context.Background(), ag)
+	if !strings.Contains(prompt, "## Current Time\nCurrent UTC time: ") {
+		t.Fatalf("system prompt missing Current Time section:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, "current_time") {
+		t.Fatalf("system prompt should reference current_time tool:\n%s", prompt)
+	}
+}
+
 func TestRunToolsBuiltinToolsInherit(t *testing.T) {
 	e, ar := newTestEngine(t)
 	names := toolSetNames(toolSetFor(t, e, ar, "demo"))
 	for _, want := range []string{"read_file", "write_file", "list_files", "exec",
 		"memory_search", "memory_save", "record_observation", "search_docs", "read_doc",
-		"list_agent_images", "fetch_agent_image"} {
+		"list_agent_images", "fetch_agent_image", "current_time"} {
 		if names[want] == nil {
 			t.Errorf("inherited tool set missing %q", want)
 		}
@@ -364,7 +379,7 @@ func TestRunToolsBuiltinToolsNarrowed(t *testing.T) {
 		t.Fatalf("narrowed tool set must keep read_file/list_files")
 	}
 	// Core tools are always on regardless of narrowing.
-	if names["memory_search"] == nil || names["read_doc"] == nil {
+	if names["memory_search"] == nil || names["read_doc"] == nil || names["current_time"] == nil {
 		t.Fatalf("core tools must survive narrowing")
 	}
 	// MAF's autocall can only invoke what it was handed: exec absent from the

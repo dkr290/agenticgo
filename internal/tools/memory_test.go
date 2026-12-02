@@ -139,7 +139,7 @@ func TestCoreToolsAreAlwaysOn(t *testing.T) {
 		}
 		got[c.Name] = true
 	}
-	for _, want := range []string{"memory_search", "memory_save", "record_observation", "search_docs", "read_doc"} {
+	for _, want := range []string{"memory_search", "memory_save", "record_observation", "search_docs", "read_doc", "current_time"} {
 		if !got[want] {
 			t.Errorf("core tools missing %q (got %v)", want, got)
 		}

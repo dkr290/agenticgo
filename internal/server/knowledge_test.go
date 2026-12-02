@@ -54,7 +54,7 @@ func TestHandleListCoreTools(t *testing.T) {
 	for _, c := range got {
 		names[c["name"]] = true
 	}
-	for _, want := range []string{"memory_search", "memory_save", "record_observation", "search_docs", "read_doc"} {
+	for _, want := range []string{"memory_search", "memory_save", "record_observation", "search_docs", "read_doc", "current_time"} {
 		if !names[want] {
 			t.Errorf("core tools missing %q (got %v)", want, names)
 		}

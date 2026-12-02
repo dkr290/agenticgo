@@ -235,8 +235,17 @@ func (e *Engine) BuildSystemPrompt(ctx context.Context, ag *agents.Agent) string
 				b.WriteString(strings.TrimSpace(k.Content))
 				b.WriteString("\n")
 			}
+			b.WriteString("\n")
 		}
 	}
+
+	// Current UTC timestamp at run start (placed last so the static prefix
+	// remains cache-friendly across runs). Agents can also call current_time
+	// mid-run for a fresh timestamp or timezone conversion.
+	now := time.Now().UTC()
+	b.WriteString("## Current Time\n")
+	fmt.Fprintf(&b, "Current UTC time: %s (filename stamp: %s). Use the current_time tool if you need a fresh timestamp or another timezone.",
+		now.Format(time.RFC3339), now.Format("2006-01-02-1504"))
 
 	return strings.TrimSpace(b.String())
 }
@@ -386,7 +395,7 @@ func (e *Engine) Run(ctx context.Context, agentKey, session, userMessage, provid
 func (e *Engine) runTools(ag *agents.Agent, vision bool) ([]tool.Tool, *imageSink, error) {
 	out := []tool.Tool{}
 
-	// Core memory/knowledge tools: always on, scoped to the calling agent.
+	// Core memory/knowledge/utility tools: always on, scoped to the calling agent.
 	out = append(out,
 		tools.NewMemorySearch(e.store, ag.Key),
 		tools.NewMemorySave(e.store, ag.Key),
@@ -394,6 +403,7 @@ func (e *Engine) runTools(ag *agents.Agent, vision bool) ([]tool.Tool, *imageSin
 		tools.NewSearchDocs(e.docSearcher(ag.Key)),
 		tools.NewReadDoc(e.docReader(ag.Key)),
 		tools.NewListAgentImages(e.imageLister(ag.Key)),
+		tools.NewCurrentTime(),
 	)
 
 	// Image sink: collects images fetched by fetch_agent_image so the engine
