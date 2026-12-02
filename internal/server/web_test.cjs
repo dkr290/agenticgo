@@ -178,3 +178,32 @@ test('Skills page supports select-all (filtered) bulk delete and viewing/editing
   assert.ok(put);
   assert.deepEqual(JSON.parse(put.opts.body), {content: '---\nname: castai\ndescription: Updated\n---\n\n# Updated'});
 });
+
+test('Agent Files editor and System Prompt tab display token estimates', async () => {
+  const {$, context, fixtures} = await app();
+  fixtures.set('/api/agents/demo', {
+    key:'demo', name:'Demo', config:{},
+    files:[{name:'AGENTS.md', exists:true, content:'hello world!'}],
+  });
+  fixtures.set('/api/agents/demo/files/AGENTS.md', {name:'AGENTS.md', content:'hello world!'});
+  fixtures.set('/api/agents/demo/prompt', {prompt:'You are demo agent. Follow instructions carefully.'});
+
+  context.showPage('agents'); await flush();
+  $('agents-grid').children[0].click(); await flush();
+
+  // Initial load shows token + char count for AGENTS.md (12 chars -> est 3 tokens).
+  assert.equal($('file-tokens').textContent, 'est 3 tokens · 12 chars');
+
+  // Typing updates #file-tokens live; saving keeps the saved confirmation with token estimate.
+  $('file-area').value = 'a'.repeat(40);
+  $('file-area').events.input();
+  assert.equal($('file-tokens').textContent, 'est 10 tokens · 40 chars');
+
+  $('file-save').click(); await flush();
+  assert.equal($('file-saved').textContent, 'Saved ✓ (est 10 tokens)');
+
+  // System Prompt tab shows token + char count for the full prompt (50 chars -> est 13 tokens).
+  $('sp-refresh').click(); await flush();
+  assert.equal($('sp-tokens').style.display, '');
+  assert.equal($('sp-tokens').textContent, 'est 13 tokens · 50 chars');
+});

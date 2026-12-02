@@ -265,6 +265,7 @@
           <textarea id="file-area" style="display:none"></textarea>
           <div id="file-bar" style="display:none">
             <button id="file-save">Save</button>
+            <span class="pill" id="file-tokens"></span>
             <span id="file-saved"></span>
           </div>
         </div>
@@ -330,6 +331,7 @@
         <p style="color:var(--muted); font-size:12.5px; margin-bottom:14px">The complete prompt sent to the LLM for this agent — base prompt + context files + skills + knowledge docs list + reference images list + observations + extra commands + accumulated knowledge.</p>
         <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px">
           <button class="ghost" id="sp-refresh" style="padding:4px 12px; font-size:12px">Refresh</button>
+          <span class="pill" id="sp-tokens" style="display:none"></span>
           <span id="sp-status" style="color:var(--muted); font-size:12px"></span>
         </div>
         <pre id="sp-content" style="white-space:pre-wrap; word-break:break-word; background:var(--bg); border:1px solid var(--border); padding:14px; margin:0; max-height:70vh; overflow:auto; font-size:12.5px; line-height:1.6; color:var(--text)"></pre>
@@ -524,7 +526,7 @@
       return [body.error || body.detail || body.title, details].filter(Boolean).join(': ') || r.statusText || 'Request failed';
     } catch { return r.statusText || 'Request failed'; }
   }
-  function estTokens(s){ return Math.max(1, Math.round((s||'').length / 4)); }
+  function estTokens(s){ const n = (s||'').length; return n ? Math.max(1, Math.round(n / 4)) : 0; }
 
   // ---------- modal ----------
   function openModal(html, opts){
@@ -939,34 +941,41 @@
       .catch(e => toast('Upload failed: ' + e.message));
   });
 
-  function renderFilesList(){
+  function renderFilesList(reloadContent){
     const el = $('files-list'); el.innerHTML = '';
     (agentDetail.files || []).forEach(f => {
       const d = document.createElement('div');
       d.className = 'file-item' + (f.name === detailFile ? ' active' : '');
       d.innerHTML = esc(f.name) + '<span class="est">' + (f.exists ? 'est ' + estTokens(f.content) + ' tokens' : 'empty') + '</span>';
-      d.addEventListener('click', () => { detailFile = f.name; renderFilesList(); loadFileContent(); });
+      d.addEventListener('click', () => { detailFile = f.name; renderFilesList(true); });
       el.appendChild(d);
     });
     if (!detailFile && agentDetail.files && agentDetail.files.length) {
-      detailFile = agentDetail.files[0].name; renderFilesList(); return;
+      detailFile = agentDetail.files[0].name; renderFilesList(true); return;
     }
-    loadFileContent();
+    if (reloadContent !== false) loadFileContent();
   }
+  function updateFileTokens(){
+    const text = $('file-area').value || '';
+    $('file-tokens').textContent = 'est ' + estTokens(text) + ' tokens · ' + text.length + ' chars';
+  }
+  $('file-area').addEventListener('input', updateFileTokens);
   function loadFileContent(){
     if (!detailAgent || !detailFile) return;
     $('file-empty').style.display = 'none'; $('file-area').style.display = ''; $('file-bar').style.display = '';
     api('/api/agents/' + encodeURIComponent(detailAgent) + '/files/' + detailFile)
-      .then(d => { $('file-area').value = d.content || ''; $('file-saved').textContent = ''; })
-      .catch(() => { $('file-area').value = ''; });
+      .then(d => { $('file-area').value = d.content || ''; updateFileTokens(); $('file-saved').textContent = ''; })
+      .catch(() => { $('file-area').value = ''; updateFileTokens(); });
   }
   $('file-save').addEventListener('click', () => {
     if (!detailAgent || !detailFile) return;
     api('/api/agents/' + encodeURIComponent(detailAgent) + '/files/' + detailFile, {
       method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ content: $('file-area').value })
     }).then(() => {
-      $('file-saved').textContent = 'Saved ✓'; setTimeout(() => $('file-saved').textContent = '', 2000);
-      api('/api/agents/' + encodeURIComponent(detailAgent)).then(a => { agentDetail = a; renderFilesList(); });
+      updateFileTokens();
+      $('file-saved').textContent = 'Saved ✓ (est ' + estTokens($('file-area').value) + ' tokens)';
+      setTimeout(() => $('file-saved').textContent = '', 3000);
+      api('/api/agents/' + encodeURIComponent(detailAgent)).then(a => { agentDetail = a; renderFilesList(false); });
     }).catch(e => toast('Save failed: ' + e.message));
   });
 
@@ -1222,14 +1231,19 @@
   function renderSystemPrompt(){
     if (!detailAgent) return;
     $('sp-content').textContent = '';
+    $('sp-tokens').style.display = 'none';
     $('sp-status').textContent = 'Loading…';
     api('/api/agents/' + encodeURIComponent(detailAgent) + '/prompt')
       .then(d => {
-        $('sp-content').textContent = d.prompt || '(empty prompt)';
+        const text = d.prompt || '';
+        $('sp-content').textContent = text || '(empty prompt)';
+        $('sp-tokens').textContent = 'est ' + estTokens(text) + ' tokens · ' + text.length + ' chars';
+        $('sp-tokens').style.display = '';
         $('sp-status').textContent = '';
       })
       .catch(e => {
         $('sp-content').textContent = 'Failed to load: ' + e.message;
+        $('sp-tokens').style.display = 'none';
         $('sp-status').textContent = '';
       });
   }
